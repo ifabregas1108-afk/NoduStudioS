@@ -1,0 +1,159 @@
+rules_version = '2';
+/**
+ * firestore.rules — REGLAS DE SEGURIDAD DE FIRESTORE
+ * Dónde se pegan: Firebase Console > Firestore Database > pestaña "Reglas" > pegar todo > "Publicar".
+ * Detalle, índices y pruebas: servidor/LEEME.md.  Lo que no está permitido aquí queda DENEGADO.
+ *
+ * Mapa de datos:
+ *   users/{uid}/docs/{id}, users/{uid}/meta/...   privado (tus archivos, ajustes, aviso de notificaciones leído)
+ *   profiles/{uid}                                perfil público
+ *   wall|forum|library/{id}                       publicaciones públicas  (+ likes/{uid} y comments/{id})
+ *   shares/{id}                                   proyectos compartidos por enlace
+ *   reports/{id}                                  denuncias (solo las lee un administrador)
+ *   feedback/{id}                                 comentarios y reportes (los crea quien tenga el correo verificado; los gestiona un administrador)
+ *   bans/{uid}                                    cuentas suspendidas (las crea un administrador; la persona suspendida puede ver la suya)
+ * Cada like y cada comentario lleva "owner" (el uid del dueño de la publicación): así la campanita puede avisar al dueño
+ * con una consulta de grupo, sin servidor.
+ */
+service cloud.firestore {
+  match /databases/{database}/documents {
+
+    // ---------- Ayudas ----------
+    function signed()   { return request.auth != null; }
+    function activo() { return signed() && request.auth.token.email_verified == true && !exists(/databases/$(database)/documents/bans/$(request.auth.uid)); }   // correo verificado y cuenta NO suspendida
+    function mine(uid)  { return signed() && request.auth.uid == uid; }
+    function isAdmin()  { return signed() && request.auth.token.admin == true; }   // opcional: se activa con un "custom claim" (ver LEEME.md)
+    function community(col) { return col in ['wall', 'forum', 'library']; }
+    function postOf(col, id) { return get(/databases/$(database)/documents/$(col)/$(id)); }
+    function myName() { return get(/databases/$(database)/documents/profiles/$(request.auth.uid)).data.name; }
+    function texto(s, max) { return s is string && s.size() <= max; }
+    function limpio(s, max) { return texto(s, max) && !s.matches('.*[<>&"\'].*'); }   // sin caracteres de HTML en etiquetas cortas
+
+    // ---------- Datos privados: solo el dueño ----------
+    match /users/{uid}/{document=**} {
+      allow read, write: if mine(uid);
+    }
+
+    // ---------- Perfil público ----------
+    match /profiles/{uid} {
+      allow read: if true;
+      allow create, update: if mine(uid)
+        && request.resource.data.keys().hasOnly(['name', 'bio', 'photo', 'ts'])
+        && request.resource.data.name is string && request.resource.data.name.size() >= 1 && request.resource.data.name.size() <= 30
+        && !request.resource.data.name.matches('.*[<>].*')
+        && (!('bio' in request.resource.data) || texto(request.resource.data.bio, 200))
+        && (!('photo' in request.resource.data) || request.resource.data.photo == ''
+            || (request.resource.data.photo.matches('^(data:image/|https://).*') && request.resource.data.photo.size() < 60000));
+      allow delete: if mine(uid) || isAdmin();
+    }
+
+    // ---------- Proyectos compartidos por enlace: se lee con el enlace, no se puede listar ----------
+    match /shares/{id} {
+      allow get: if true;
+      allow list: if false;
+      allow create: if activo() && request.resource.data.uid == request.auth.uid && request.resource.data.files.size() <= 50;
+      allow update: if mine(resource.data.uid) && request.resource.data.uid == request.auth.uid;
+      allow delete: if mine(resource.data.uid) || isAdmin();
+    }
+
+    // ---------- Suspensiones: solo un administrador las crea; cada persona puede ver la suya ----------
+    match /bans/{uid} {
+      allow get: if mine(uid) || isAdmin();
+      allow list: if isAdmin();
+      allow create, update: if isAdmin() && request.resource.data.keys().hasOnly(['reason', 'ts', 'by']) && texto(request.resource.data.reason, 200);
+      allow delete: if isAdmin();
+    }
+
+    // ---------- Denuncias ----------
+    match /reports/{id} {
+      allow create: if activo() && request.resource.data.uid == request.auth.uid
+        && texto(request.resource.data.reason, 300) && (!('ref' in request.resource.data) || texto(request.resource.data.ref, 200));
+      allow read, delete: if isAdmin();
+      allow update: if false;
+    }
+
+    // ---------- Comentarios y reportes de problemas: los crea cualquiera con correo verificado; solo un administrador los lee, los marca y los borra ----------
+    match /feedback/{id} {
+      function tecValida(t) {
+        return t is map && t.keys().hasOnly(['v', 'ua', 'vp', 'idioma', 'ruta', 'modo', 'standalone', 'online'])
+          && (!('v' in t) || texto(t.v, 20)) && (!('ua' in t) || texto(t.ua, 250)) && (!('vp' in t) || texto(t.vp, 20)) && (!('idioma' in t) || texto(t.idioma, 20))
+          && (!('ruta' in t) || texto(t.ruta, 100)) && (!('modo' in t) || texto(t.modo, 20)) && (!('standalone' in t) || t.standalone is bool) && (!('online' in t) || t.online is bool);
+      }
+      allow create: if activo() && request.resource.data.keys().hasOnly(['uid', 'name', 'tipo', 'texto', 'ts', 'estado', 'tec', 'correo'])
+        && request.resource.data.keys().hasAll(['uid', 'tipo', 'texto', 'ts', 'estado'])
+        && request.resource.data.uid == request.auth.uid && request.resource.data.tipo in ['bug', 'idea', 'otro']
+        && request.resource.data.texto is string && request.resource.data.texto.size() > 0 && request.resource.data.texto.size() <= 1500
+        && request.resource.data.estado == 'nuevo' && request.resource.data.ts is number
+        && (!('name' in request.resource.data) || texto(request.resource.data.name, 60)) && (!('correo' in request.resource.data) || texto(request.resource.data.correo, 120))
+        && (!('tec' in request.resource.data) || tecValida(request.resource.data.tec));
+      allow read, delete: if isAdmin();
+      allow update: if isAdmin() && request.resource.data.diff(resource.data).affectedKeys().hasOnly(['estado']) && request.resource.data.estado in ['nuevo', 'visto', 'resuelto'];
+    }
+
+    // ---------- Publicaciones: muro, foro y biblioteca ----------
+    match /{col}/{id} {
+      function campos(lista) { return request.resource.data.diff(resource.data).affectedKeys().hasOnly(lista); }
+      function delta(c) { return math.abs(request.resource.data[c] - resource.data[c]) == 1; }
+      function contenidoValido() {
+        return request.resource.data.title is string && request.resource.data.title.size() > 0 && request.resource.data.title.size() <= 100
+          && texto(request.resource.data.desc, 3000)
+          && (!('code' in request.resource.data) || texto(request.resource.data.code, 20000))
+          && (!('lang' in request.resource.data) || limpio(request.resource.data.lang, 20))
+          && (!('cat' in request.resource.data) || limpio(request.resource.data.cat, 30))
+          && (!('tags' in request.resource.data) || limpio(request.resource.data.tags, 80));
+      }
+
+      allow read: if community(col);
+
+      allow create: if community(col) && activo()
+        && request.resource.data.keys().hasOnly(['uid', 'name', 'title', 'desc', 'ts', 'likes', 'comments', 'code', 'lang', 'cat', 'tags'])
+        && request.resource.data.keys().hasAll(['uid', 'name', 'title', 'desc', 'likes', 'comments'])
+        && request.resource.data.uid == request.auth.uid
+        && request.resource.data.name == myName()
+        && request.resource.data.likes == 0 && request.resource.data.comments == 0
+        && contenidoValido();
+
+      // El autor edita su contenido. Cualquiera con correo verificado solo puede mover un contador en ±1:
+      // el de likes tiene que ir acompañado de su documento en likes/{uid}; el de comentarios queda limitado a ±1 por escritura.
+      allow update: if community(col) && activo() && (
+        (mine(resource.data.uid) && campos(['title', 'desc', 'code', 'lang', 'cat', 'tags']) && contenidoValido())
+        || (campos(['likes']) && delta('likes')
+            && (request.resource.data.likes > resource.data.likes) == existsAfter(/databases/$(database)/documents/$(col)/$(id)/likes/$(request.auth.uid)))
+        || (campos(['comments']) && delta('comments'))
+      );
+
+      // El autor borra la suya; un administrador puede borrar cualquiera
+      allow delete: if community(col) && (mine(resource.data.uid) || isAdmin());
+    }
+
+    // ---------- Likes: un documento por persona ----------
+    match /{col}/{id}/likes/{uid} {
+      allow get: if community(col) && mine(uid);
+      allow list: if community(col) && (mine(postOf(col, id).data.uid) || isAdmin());   // el dueño los lista para borrarlos al eliminar su publicación
+      allow create: if community(col) && activo() && mine(uid)
+        && request.resource.data.keys().hasOnly(['ts', 'owner', 'name'])
+        && request.resource.data.keys().hasAll(['owner', 'name'])
+        && request.resource.data.owner == postOf(col, id).data.uid
+        && request.resource.data.name == myName();
+      allow delete: if community(col) && (mine(uid) || mine(postOf(col, id).data.uid) || isAdmin());
+    }
+
+    // ---------- Comentarios ----------
+    match /{col}/{id}/comments/{cid} {
+      allow read: if community(col);
+      allow create: if community(col) && activo()
+        && request.resource.data.keys().hasOnly(['uid', 'name', 'text', 'ts', 'owner'])
+        && request.resource.data.keys().hasAll(['uid', 'name', 'text', 'owner'])
+        && request.resource.data.uid == request.auth.uid
+        && request.resource.data.owner == postOf(col, id).data.uid
+        && request.resource.data.name == myName()
+        && request.resource.data.text is string && request.resource.data.text.size() >= 1 && request.resource.data.text.size() <= 1000;
+      allow delete: if community(col) && (mine(resource.data.uid) || mine(postOf(col, id).data.uid) || isAdmin());
+    }
+
+    // ---------- Campanita: consultas de grupo, solo de lo que va dirigido a ti ----------
+    // La consulta DEBE llevar where('owner', '==', tuUid). Necesita los índices de firestore.indexes.json.
+    match /{path=**}/comments/{cid} { allow read: if signed() && resource.data.owner == request.auth.uid; }
+    match /{path=**}/likes/{lid}    { allow read: if signed() && resource.data.owner == request.auth.uid; }
+  }
+}

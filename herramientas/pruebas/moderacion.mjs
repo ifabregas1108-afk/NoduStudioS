@@ -1,0 +1,26 @@
+/** Pruebas de la moderación: denuncias, borrado de contenido, suspensiones y reglas. Uso: node herramientas/pruebas/moderacion.mjs */
+globalThis.__NO_AUTOSTART = 1; const root = new URL('../../', import.meta.url).pathname;
+const { createApp } = await import(root + 'main.js'), { crearFalso } = await import(root + 'herramientas/firestore-falso.js');
+const datosMod = (await import(root + 'plataforma/datos.js')).default, Len = (await import(root + 'editor/lenguajes.js')).default, MF = (await import(root + 'comunidad/muro-foro.js')).default, MOD = await import(root + 'negocio/admin-moderacion.js'), UI = await import(root + 'interfaz/ui.js');
+let ok = 0; const T = (c, m) => { if (!c) { console.log('FALLA:', m); process.exitCode = 1; } else ok++; }; const bloquea = async (fn, cod = 'permission-denied') => { try { await fn(); return false; } catch (e) { return e.code === cod; } };
+T(JSON.stringify(MOD.parseRef('wall/abc')) === '{"col":"wall","id":"abc"}' && MOD.parseRef('users/x') === null && MOD.parseRef('wall') === null && MOD.parseRef('') === null, 'parseRef solo acepta wall, forum y library');
+T(UI.itemsMisCosas('nube', true).some(i => i.ruta === 'admin') && !UI.itemsMisCosas('nube', false).some(i => i.ruta === 'admin') && !UI.itemsMisCosas('invitado').some(i => i.ruta === 'admin'), 'el menú ofrece Moderación solo a administradores');
+const falso = crearFalso(), app = createApp(); app.render = () => {}; app.toast = () => {}; const dat = datosMod.init(app); dat._test.setFirebase(falso.F);
+let actual = null; const apis = { datos: dat, lenguajes: Len.init(app), cuenta: { usuario: () => actual, alEliminar() {} } }; app.use = n => apis[n]; app.has = n => n in apis;
+const mf = MF.init(app); apis.muroforo = mf; const mod = MOD.default.init(app); apis.moderacion = mod;
+const ent = (uid, admin = false) => { falso.entrarComo({ uid, email: uid + '@x.com', nombre: uid[0].toUpperCase() + uid.slice(1), verified: true, admin }); actual = { uid, email: uid + '@x.com', nombre: uid[0].toUpperCase() + uid.slice(1), verificado: true, admin }; };
+const F = falso.F.f, db = falso.F.db;
+ent('ana'); const p = (await mf.publicar('wall', { title: 'Contenido dudoso', desc: 'spam spam', code: 'x' })).id; const post = { id: p, uid: 'ana' };
+ent('bob'); await mf.alternarLike('wall', post, false); await mf.comentar('wall', post, 'ejemplo'); await mf.denunciar('wall', post, 'es spam'); ent('carl'); await mf.denunciar('wall', post, 'publicidad');
+ent('bob'); T(!mod.esAdmin() && await bloquea(() => mod.denuncias()) && await bloquea(() => mod.suspender('ana', 'x')) && await bloquea(() => mod.eliminarContenido({ col: 'wall', id: p })), 'un usuario normal no lee denuncias, no suspende y no borra contenido ajeno');
+T(await bloquea(() => F.setDoc(F.doc(db, 'bans', 'ana'), { reason: 'x', ts: 1, by: 'bob' })) && await bloquea(() => F.getDoc(F.doc(db, 'bans', 'otro'))), 'un usuario normal no crea suspensiones ni lee las ajenas');
+ent('adm', true); T(mod.esAdmin(), 'esAdmin lee el reclamo');
+const den = await mod.denuncias(); T(den.length === 2 && den.every(d => d.post && d.post.title === 'Contenido dudoso' && d.post.name === 'Ana' && d.ref.col === 'wall') && Number(den[0].ts) >= Number(den[1].ts), 'el administrador ve 2 denuncias con el contenido, de más nueva a más antigua');
+const rec = await mod.recientes(); T(rec.length >= 1 && rec[0].id === p, 'contenido reciente'); await mod.descartar(den[0].id); T((await mod.denuncias()).length === 1, 'descartar una denuncia');
+await mod.suspender('ana', 'spam repetido'); const bans = await mod.suspendidos(); T(bans.length === 1 && bans[0].uid === 'ana' && bans[0].reason === 'spam repetido' && bans[0].by === 'adm' && await mod.suspendido('ana') && !(await mod.suspendido('bob')), 'suspender y listar');
+ent('ana'); T(await bloquea(() => mf.publicar('wall', { title: 'otra' })) && await bloquea(() => mf.alternarLike('wall', post, false)) && await bloquea(() => mf.comentar('wall', post, 'hola')) && await bloquea(() => mf.denunciar('wall', post, 'x')), 'una cuenta suspendida no publica, no da like, no comenta ni denuncia');
+T((await mf.listar('wall')).items.length === 1, 'pero puede seguir leyendo'); const sus = await mf.suspension(); T(sus && sus.reason === 'spam repetido', 'la persona suspendida puede ver su motivo');
+ent('adm', true); await mod.levantar('ana'); ent('ana'); T((await mf.publicar('wall', { title: 'ya puedo' })).ok, 'al levantar la suspensión vuelve a poder publicar');
+ent('adm', true); const q = (await mod.denuncias())[0]; await mod.eliminarContenido(q.ref); T(!falso.store.has('wall/' + p) && ![...falso.store.keys()].some(k => k.startsWith(`wall/${p}/`)) && (await mod.denuncias()).length === 0, 'eliminar contenido borra la publicación, sus likes y comentarios y sus denuncias');
+T(await bloquea(() => F.setDoc(F.doc(db, 'bans', 'x'), { reason: 'y'.repeat(300), ts: 1, by: 'adm' })) && await bloquea(() => F.setDoc(F.doc(db, 'bans', 'x'), { reason: 'ok', ts: 1, by: 'adm', extra: 1 })), 'reglas: suspensión con motivo largo o campos extra rechazada');
+console.log('moderacion.mjs:', ok, 'comprobaciones OK');

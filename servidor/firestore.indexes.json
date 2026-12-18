@@ -1,0 +1,7 @@
+{
+  "indexes": [
+    { "collectionGroup": "comments", "queryScope": "COLLECTION_GROUP", "fields": [ { "fieldPath": "owner", "order": "ASCENDING" }, { "fieldPath": "ts", "order": "DESCENDING" } ] },
+    { "collectionGroup": "likes",    "queryScope": "COLLECTION_GROUP", "fields": [ { "fieldPath": "owner", "order": "ASCENDING" }, { "fieldPath": "ts", "order": "DESCENDING" } ] }
+  ],
+  "fieldOverrides": []
+}

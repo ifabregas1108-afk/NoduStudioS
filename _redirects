@@ -1,0 +1,3 @@
+# Netlify. Proxy del inicio de sesión de Firebase en tu propio dominio (hace falta para Google en iPhone con la app instalada).
+# Solo se usa si cambias authDomain a tu dominio en plataforma/datos.js (ver LEEME.md). Mientras no, no afecta a nada.
+/__/auth/*  https://compilador-a4ec1.firebaseapp.com/__/auth/:splat  200

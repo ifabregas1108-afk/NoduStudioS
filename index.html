@@ -1,0 +1,46 @@
+<!DOCTYPE html>
+<!--
+  index.html — CAPA 0: esqueleto de la página.
+  Aquí no hay lógica: solo el contenedor y la carga de main.js.
+  Contenedores:  #view  (donde cada módulo pinta su pantalla)
+                 #toast (avisos breves)
+  Para que el modo estándar funcione, el DOCTYPE tiene que ser lo primero del archivo.
+-->
+<html lang="es">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover">
+<meta name="theme-color" content="#0b0d12">
+<title>NoduStudio</title>
+<meta name="apple-mobile-web-app-title" content="NoduStudio">
+<link rel="manifest" href="manifest.json">
+<link rel="icon" type="image/png" sizes="32x32" href="assets/iconos/favicon-32.png">
+<link rel="icon" type="image/png" sizes="16x16" href="assets/iconos/favicon-16.png">
+<link rel="apple-touch-icon" href="assets/iconos/apple-touch-icon.png">
+<script>/* Aplica el tema guardado antes de pintar (evita el destello). temas.js lo mantiene al día. */
+try{var d=document.documentElement,t=localStorage.getItem('gms_tema');if(t)d.dataset.tema=t;var e=JSON.parse(localStorage.getItem('gms_pers2')||'null');if(e)for(var j in e)d.style.setProperty(j,e[j]);var c=JSON.parse(localStorage.getItem('gms_pers')||'null');if(t==='personalizado'&&c)for(var k in c)d.style.setProperty(k,c[k])}catch(e){}</script>
+<link rel="stylesheet" href="styles.css">
+</head>
+<body>
+<main id="view" aria-live="polite"><p class="cargando">Cargando…</p></main>
+<div id="toast" role="status" aria-live="polite"></div>
+<noscript>Esta aplicación necesita JavaScript.</noscript>
+<script>
+/* Diagnóstico de arranque (capa 0). Si main.js no llega a pintar nada, explica por qué en vez de dejar "Cargando…". */
+(function () {
+  var v = document.getElementById('view');
+  var mostrado = false;
+  function fallo(t, d) {
+    if (window.__arrancado || !v || mostrado) return; mostrado = true;      // gana el primer mensaje (el más claro)
+    var w = document.createElement('div'), a = document.createElement('h1'), b = document.createElement('p'), c = document.createElement('p');
+    w.className = 'fallo'; a.textContent = 'La app no ha arrancado'; b.textContent = t; c.textContent = d || ''; w.append(a, b, c); v.replaceChildren(w);
+  }
+  if (location.protocol === 'file:') fallo('Has abierto el archivo directamente (file://). Los módulos de JavaScript solo funcionan desde un servidor.',
+    'Solución: sube la carpeta a Netlify, o ejecuta  npx serve  /  python3 -m http.server  dentro de la carpeta y abre http://localhost:8000');
+  addEventListener('error', function (e) { fallo('No se pudo cargar un archivo o hay un error de JavaScript: ' + (e.message || (e.target && (e.target.src || e.target.href)) || ''), 'Abre la consola (F12) para ver el detalle.'); }, true);
+  setTimeout(function () { fallo('Tarda demasiado en arrancar.', 'Abre la consola (F12): suele ser un archivo que no se encuentra o un error de JavaScript.'); }, 7000);
+})();
+</script>
+<script type="module" src="main.js"></script>
+</body>
+</html>
