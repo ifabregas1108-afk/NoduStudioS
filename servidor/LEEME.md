@@ -22,7 +22,7 @@ Opción C (consola de comandos): `npm i -g firebase-tools`, `firebase login`, y 
 ## 3. Qué protegen
 - **Tus archivos** (`users/{uid}/...`): solo tú.
 - **Publicar, comentar y dar like**: solo con sesión y **correo verificado** (Google ya viene verificado). Nadie puede firmar con el uid o el nombre de otra persona (el nombre tiene que coincidir con el de su perfil).
-- **Contadores** (likes, comentarios): solo se mueven de 1 en 1; el de likes exige crear o borrar el documento de like de esa persona.
+- **Contador de likes**: solo se mueve de 1 en 1 y exige crear o borrar el documento de like de esa persona. El contador visible de comentarios se calcula con una consulta de agregación sobre `comments/`; las reglas bloquean cualquier escritura cliente al campo `comments`.
 - **Borrar**: cada uno lo suyo (y el dueño puede *listar* los likes de su publicación para borrarlos); el dueño de una publicación borra también sus comentarios y likes; un administrador puede borrar cualquiera.
 - **Texto peligroso**: los campos cortos (lenguaje, categoría, etiquetas) rechazan `< > & " '`. El resto se escapa siempre al mostrarlo.
 - **Campanita**: cada like y comentario guarda `owner` (dueño de la publicación). La consulta de grupo solo deja leer lo dirigido a ti.
@@ -34,7 +34,7 @@ Opción C (consola de comandos): `npm i -g firebase-tools`, `firebase login`, y 
 | Colección | Campos permitidos |
 |---|---|
 | `profiles/{uid}` | `name` (1–30, sin `<>`), `bio` (≤200), `photo` (`data:image/…` o `https://…`, <60 KB), `ts` |
-| `wall|forum|library/{id}` | **obligatorios** `uid`, `name`, `title` (1–100), `desc` (≤3000), `likes: 0`, `comments: 0` · opcionales `ts`, `code` (≤20.000), `lang` (≤20), `cat` (≤30), `tags` (texto ≤80) |
+| `wall|forum|library/{id}` | **obligatorios** `uid`, `name`, `title` (1–100), `desc` (≤3000), `likes: 0` · opcionales `ts`, `code` (≤20.000), `lang` (≤20), `cat` (≤30), `tags` (texto ≤80); `comments: 0` solo se admite para publicaciones de clientes antiguos |
 | `…/{id}/likes/{uid}` | `owner`, `name`, `ts` |
 | `…/{id}/comments/{cid}` | `uid`, `name`, `text` (1–1000), `owner`, `ts` |
 | `reports/{id}` | `uid`, `reason` (≤300), opcional `ref`, `ts` |
@@ -50,13 +50,13 @@ En la pestaña **Reglas** > **Simulador de reglas**. Para "autenticado" usa un u
 |---|---|
 | Obtener `/wall/x` sin autenticar | Permitido |
 | Crear `/wall/x` sin autenticar | **Denegado** |
-| Crear `/wall/x` autenticado con `uid` propio, `name` igual al de su perfil, `likes:0`, `comments:0`, `title`, `desc` | Permitido (antes crea `/profiles/uid` con ese `name`) |
+| Crear `/wall/x` autenticado con `uid` propio, `name` igual al de su perfil, `likes:0`, `title`, `desc` | Permitido (antes crea `/profiles/uid` con ese `name`; `comments:0` es opcional solo por compatibilidad antigua) |
 | Lo mismo con `likes: 5` | **Denegado** |
 | Lo mismo con el `uid` de otra persona | **Denegado** |
 | Obtener `/users/OTRO/docs/1` autenticado como otro uid | **Denegado** |
 | Obtener `/reports/x` autenticado normal | **Denegado** |
 | Listar (consulta de grupo) `comments` sin filtrar por `owner` | **Denegado** |
-El simulador no prueba escrituras en lote (like + contador): eso se comprueba en la app (ver pantalla Social cuando exista).
+`node herramientas/pruebas/social.mjs` prueba el comportamiento con reglas simuladas. Para ejecutar la regresión de F-02 contra el Emulator oficial (solo local, sin desplegar ni contactar el proyecto real), instala `firebase`, `firebase-tools` y `@firebase/rules-unit-testing` en un directorio temporal y sigue los pasos de `herramientas/pruebas/LEEME.md`.
 
 ## 6. Administrador y moderación
 Las reglas tienen `isAdmin()` (reclamo `admin: true` en la cuenta). Con él ves el panel **Moderación** (menú del avatar > Moderación, o `#/admin`): denuncias con el contenido al lado, contenido reciente, y suspender o levantar cuentas. Para darte el permiso:
@@ -69,5 +69,5 @@ La interfaz solo oculta el panel a los demás; lo que lo impide de verdad son la
 
 ## 7. Límites conocidos
 - Las reglas **no pueden limitar la frecuencia** (spam de comentarios). Remedio futuro: Cloud Functions o App Check.
-- Los contadores de comentarios solo están limitados a ±1 por escritura; para cifras a prueba de trampas habría que contarlos en el servidor.
+- El conteo agregado de comentarios realiza una lectura de agregación por publicación listada; listas grandes aumentan el número de consultas facturables.
 - Quien borra su cuenta puede borrar sus propios comentarios y likes, pero no se pueden listar sin una consulta de grupo propia: `cuenta.borrar()` ya ofrece el gancho `alEliminar()` para que `muro-foro.js` los limpie.

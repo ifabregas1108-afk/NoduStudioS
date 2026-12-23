@@ -32,12 +32,11 @@ export function crearFalso() {
     if (s.length === 2) {
       if (op === 'get' || op === 'list') return true;
       const valido = d => typeof d.title === 'string' && d.title.length > 0 && d.title.length <= 100 && texto(d.desc, 3000) && (!('code' in d) || texto(d.code, 20000)) && (!('lang' in d) || limpio(d.lang, 20)) && (!('cat' in d) || limpio(d.cat, 30)) && (!('tags' in d) || limpio(d.tags, 80));
-      if (op === 'create') return ver && solo(despues, ['uid', 'name', 'title', 'desc', 'ts', 'likes', 'comments', 'code', 'lang', 'cat', 'tags']) && todos(despues, ['uid', 'name', 'title', 'desc', 'likes', 'comments']) && despues.uid === yo && despues.name === nombre() && despues.likes === 0 && despues.comments === 0 && valido(despues);
+      if (op === 'create') return ver && solo(despues, ['uid', 'name', 'title', 'desc', 'ts', 'likes', 'comments', 'code', 'lang', 'cat', 'tags']) && todos(despues, ['uid', 'name', 'title', 'desc', 'likes']) && despues.uid === yo && despues.name === nombre() && despues.likes === 0 && (!('comments' in despues) || despues.comments === 0) && valido(despues);
       if (op === 'delete') return !!a && (antes.uid === yo || admin);
       const cambios = Object.keys(despues).filter(k => JSON.stringify(despues[k]) !== JSON.stringify(antes[k])), delta = c => Math.abs(despues[c] - antes[c]) === 1;
       return ver && ((antes.uid === yo && cambios.every(k => ['title', 'desc', 'code', 'lang', 'cat', 'tags'].includes(k)) && valido(despues))
-        || (cambios.length === 1 && cambios[0] === 'likes' && delta('likes') && (despues.likes > antes.likes) === existeDespues(s[0] + '/' + s[1] + '/likes/' + yo))
-        || (cambios.length === 1 && cambios[0] === 'comments' && delta('comments')));
+        || (cambios.length === 1 && cambios[0] === 'likes' && delta('likes') && (despues.likes > antes.likes) === existeDespues(s[0] + '/' + s[1] + '/likes/' + yo)));
     }
     if (s[2] === 'likes') {
       if (op === 'get') return !!a && s[3] === yo; if (op === 'list') return !!a && (dueno() === yo || admin);
@@ -79,7 +78,8 @@ export function crearFalso() {
       const s = cs.find(c => c.t === 's'); if (s) { const i = docs.findIndex(([k]) => k === s.s.ref.path); docs = docs.slice(i + 1); }
       const l = cs.find(c => c.t === 'l'); if (l) docs = docs.slice(0, l.v);
       const ds = docs.map(([k, d]) => snap(k, d)); return { docs: ds, empty: !ds.length, size: ds.length };
-    }
+    },
+    getCountFromServer: async q => { const s = await f.getDocs(q); return { data: () => ({ count: s.size }) }; }
   };
   const u = {
     onAuthStateChanged: (a, cb) => { cbs.push(cb); cb(quien()); }, GoogleAuthProvider: class {}, EmailAuthProvider: { credential: (e, c) => ({ e, c }) },

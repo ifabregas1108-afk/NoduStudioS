@@ -5,14 +5,14 @@
  * Qué hace:
  *   - Navegación fija: barra inferior en móvil, barra lateral en tablet/PC. El perfil va abajo a la izquierda.
  *   - Campanita de notificaciones (arriba a la derecha).
- *   - Pantalla de inicio (#/inicio): IDE · Social · Biblioteca, "continúa donde lo dejaste" y estado de datos.
+ *   - Pantalla de inicio (#/inicio): landing de producto, IDE · Social · Biblioteca, proyecto reciente, estado y novedades.
  *   - Motor de menús y hojas (menu, hoja), diálogos (dialogo, confirmar), modos Zen y Simple.
  *   - Pantallas provisionales para las secciones cuyo módulo aún no existe (PENDIENTES).
  * API (app.use('ui')): dialogo(o) confirmar(txt) menu({titulo,items}) hoja({titulo,html}) modo(nombre,bool) badge(n) ico(nombre)
  * Escucha: route · auth:modo · auth:user · notif:count     Opcionales: cuenta, notificaciones, idiomas
  * Seguridad: todo texto dinámico se escapa con esc().
  */
-import { esc, $ } from '../main.js';
+import { esc, $, VERSION } from '../main.js';
 
 const P = {
   home: 'M3 11l9-8 9 8M5 10v10h14V10', code: 'M8 8l-5 4 5 4M16 8l5 4-5 4M14 5l-4 14', chat: 'M4 5h16v11H9l-5 4z', book: 'M5 4h11a3 3 0 0 1 3 3v13H8a3 3 0 0 1-3-3zM5 17a3 3 0 0 1 3-3h11',
@@ -22,6 +22,18 @@ const P = {
 };
 export const ico = (k, c = '') => `<svg class="ic ${c}" viewBox="0 0 24 24" aria-hidden="true"><path d="${P[k] || ''}"/></svg>`;
 export const SECCIONES = [['inicio', 'home', 'Inicio'], ['ide', 'code', 'IDE'], ['social', 'chat', 'Social'], ['biblioteca', 'book', 'Biblioteca']];
+/** Registro visible en Inicio. Al publicar una versión nueva, actualiza VERSION y añade aquí sus cambios concretos. */
+export const CHANGELOG = [
+  { version: '1.0.1-beta', changes: [
+    { type: 'Mejora', text: 'Inicio rediseñado con accesos directos, continuidad del proyecto y presentación más clara.' },
+    { type: 'Corrección', text: 'El precache offline incluye las dependencias del editor y las traducciones.' },
+    { type: 'Seguridad', text: 'Los comentarios se cuentan desde sus documentos y ya no se guarda un contador manipulable.' },
+    { type: 'Seguridad', text: 'La vista previa segura bloquea las imágenes y los medios remotos.' }
+  ] },
+  { version: '1.0.0-beta', changes: [
+    { type: 'Versión base', text: 'Base beta con editor, ejecución de proyectos, biblioteca de recursos y comunidad.' }
+  ] }
+];
 /** Rutas cuyo módulo aún no existe: nombre -> [título, archivo que las traerá] */
 export const PENDIENTES = {
   ide: ['IDE', 'editor/ide.js'], social: ['Social', 'comunidad/muro-foro.js'], biblioteca: ['Biblioteca', 'biblioteca/recursos.js'], proyectos: ['Mis proyectos', 'proyectos/archivos.js'],
@@ -36,11 +48,47 @@ export const itemsMisCosas = (modo, admin = false) => [
   modo === 'nube' ? { ico: 'out', txt: 'Cerrar sesión', accion: 'salir' } : { ico: 'out', txt: 'Iniciar sesión o crear cuenta', accion: 'salir' }
 ];
 /** HTML de la pantalla de inicio (función pura: se prueba sin navegador) */
-export function homeHTML(nombre, t = k => k) {
-  const tarj = (r, i, tit, d) => `<a class="tarj" href="#/${r}">${ico(i)}<h2>${esc(t(tit))}</h2><p>${esc(t(d))}</p></a>`;
-  return `<section class="home"><header><p class="hola">${esc(t('Hola'))}, ${esc(nombre)}</p><h1>${esc(t('¿Qué hacemos hoy?'))}</h1></header>
-    <div class="hub">${tarj('ide', 'code', 'IDE', 'Programa, ejecuta y guarda tus proyectos')}${tarj('social', 'chat', 'Social', 'Muro y foro: comparte tu código y habla con otros')}${tarj('biblioteca', 'book', 'Biblioteca', 'Fragmentos, plantillas y ejemplos listos para usar')}</div>
-    <div id="cont"></div><div id="estado" class="estado"></div></section>`;
+export function homeHTML(nombre, t = k => k, version = VERSION) {
+  const tarj = (r, i, tit, d, n) => `<a class="tarj" href="#/${r}"><span class="tarj-top"><span class="tarj-icon">${ico(i)}</span><span class="tarj-num">${n}</span></span><h3>${esc(t(tit))}</h3><p>${esc(t(d))}</p><span class="tarj-link">${esc(t('Explorar'))}<span aria-hidden="true">↗</span></span></a>`;
+  const historial = CHANGELOG.map((r, i) => `<article class="release-card"><header class="release-head"><div class="release-version"><span class="release-dot"></span><b>v${esc(r.version)}</b>${i === 0 ? `<span class="release-current">${esc(t('Actual'))}</span>` : ''}</div>${i === 0 ? `<span class="release-label">${esc(t('Versión actual'))}</span>` : ''}</header>
+    <ul class="release-changes">${r.changes.map(c => `<li><span class="change-kind">${esc(t(c.type))}</span><span>${esc(t(c.text))}</span></li>`).join('')}</ul></article>`).join('');
+  return `<section class="home">
+    <header class="home-hero">
+      <div class="home-copy">
+        <p class="home-kicker"><span class="home-kicker-dot"></span>${esc(t('Tu espacio creativo'))}</p>
+        <p class="home-greeting">${esc(t('Hola'))}, <b>${esc(nombre)}</b></p>
+        <h1>${esc(t('Tu próxima gran idea empieza aquí'))}</h1>
+        <p class="home-lede">${esc(t('Crea, prueba y guarda tus proyectos en un mismo espacio, estés donde estés.'))}</p>
+        <div class="home-actions"><a class="btn btn-primario home-cta" href="#/ide">${ico('code')}<span>${esc(t('Empezar a programar'))}</span><span class="home-cta-arrow" aria-hidden="true">↗</span></a>
+          <a class="home-secondary" href="#/biblioteca">${esc(t('Explorar la biblioteca'))}<span aria-hidden="true">→</span></a></div>
+      </div>
+      <div class="home-showcase" aria-hidden="true">
+        <div class="home-orbit home-orbit-a"></div><div class="home-orbit home-orbit-b"></div>
+        <div class="home-window">
+          <div class="home-window-bar"><span class="window-dots"><i></i><i></i><i></i></span><span class="window-file">mi-proyecto.js</span><span class="window-status"><i></i>${esc(t('Listo para ejecutar'))}</span></div>
+          <div class="home-code">
+            <div><span class="code-line">01</span><span><em>const</em> idea <b>=</b> <strong>"tu próxima idea"</strong>;</span></div>
+            <div><span class="code-line">02</span><span><em>function</em> <strong>crear</strong>() <b>{</b></span></div>
+            <div><span class="code-line">03</span><span class="code-indent"><em>return</em> <strong>"hecho"</strong>;</span></div>
+            <div><span class="code-line">04</span><span><b>}</b></span></div>
+            <div><span class="code-line">05</span><span class="code-blank">&nbsp;</span></div>
+            <div><span class="code-line">06</span><span><em>console</em>.<strong>log</strong>(crear());</span></div>
+          </div>
+          <div class="home-window-foot"><span>HTML</span><span>CSS</span><span>JS</span><span class="window-run">${ico('play')}${esc(t('Vista previa'))}</span></div>
+        </div>
+        <div class="home-float-card"><span class="float-icon">${ico('sync')}</span><span><b>${esc(t('Tu proyecto, siempre contigo'))}</b><small>${esc(t('Listo para continuar'))}</small></span></div>
+      </div>
+    </header>
+    <div id="cont" class="home-resume"></div>
+    <section class="home-tools"><div class="home-section-head"><div><p class="home-kicker">${esc(t('Todo en un mismo lugar'))}</p><h2>${esc(t('De la idea al proyecto terminado'))}</h2></div><p>${esc(t('Programa, comparte y aprende'))}</p></div>
+      <div class="hub">${tarj('ide', 'code', 'IDE', 'Programa, ejecuta y guarda tus proyectos', '01')}${tarj('social', 'chat', 'Social', 'Muro y foro: comparte tu código y habla con otros', '02')}${tarj('biblioteca', 'book', 'Biblioteca', 'Fragmentos, plantillas y ejemplos listos para usar', '03')}</div>
+    </section>
+    <section class="home-history"><div class="home-history-head"><div><p class="home-kicker">${esc(t('Novedades'))}</p><h2>${esc(t('Versiones de NoduStudio'))}</h2><p>${esc(t('Consulta las mejoras, correcciones y funciones que llegan en cada versión.'))}</p></div>
+        <div class="home-current-version"><small>${esc(t('Versión actual'))}</small><strong>v${esc(version)}</strong></div></div>
+      <div class="release-list">${historial}</div>
+    </section>
+    <div id="estado" class="estado"></div>
+  </section>`;
 }
 
 export default {
@@ -112,9 +160,9 @@ export default {
       const u = cuenta()?.usuario(); el.innerHTML = homeHTML(u?.nombre || u?.email?.split('@')[0] || t('Invitado'), t);
       (async () => {
         const [docs, st] = await Promise.all([datos.list(), datos.status()]), c = $('#cont'), s = $('#estado'); if (!c || !s) return;
-        if (docs[0]) c.innerHTML = `<a class="cont" href="#/ide/${esc(docs[0].id)}"><small>${esc(t('Continúa donde lo dejaste'))}</small><b>${esc(docs[0].name)}</b><span>${esc(new Date(docs[0].ts).toLocaleString())}</span></a>`;
+        if (docs[0]) c.innerHTML = `<a class="cont" href="#/ide/${esc(docs[0].id)}"><span class="cont-icon">${ico('file')}</span><span class="cont-copy"><small>${esc(t('Continúa donde lo dejaste'))}</small><b>${esc(docs[0].name)}</b><span>${esc(new Date(docs[0].ts).toLocaleString())}</span></span><span class="cont-arrow" aria-hidden="true">↗</span></a>`;
         s.innerHTML = `<span class="badge">${esc(t(st.sesion ? 'Con sesión' : 'Modo sin cuenta'))}</span>` + (st.pendientes && st.sesion ? `<button class="btn" data-a="sync">${ico('sync')}${esc(st.pendientes + ' ' + t('por subir'))}</button>` : '');
-        if (app.has('plazos')) { const pz = await app.use('plazos').proximo(); if (pz) { const cab = s.closest('section')?.querySelector('header'), html = `<a class="badge plazo-${pz.estado}" href="#/plazos">${ico('cal')} ${esc(pz.nombre)} · ${esc(pz.texto)}</a>`; cab ? cab.insertAdjacentHTML('afterend', html) : s.insertAdjacentHTML('beforeend', html); } }
+        if (app.has('plazos')) { const pz = await app.use('plazos').proximo(); if (pz) { const cab = s.closest('.home')?.querySelector('.home-hero'), html = `<a class="badge plazo-${pz.estado}" href="#/plazos">${ico('cal')} ${esc(pz.nombre)} · ${esc(pz.texto)}</a>`; cab ? cab.insertAdjacentHTML('afterend', html) : s.insertAdjacentHTML('beforebegin', html); } }
       })();
       const click = async e => { if (e.target.closest('[data-a=sync]')) { const r = await datos.sync(); app.toast(t(r.ok ? 'Sincronizado' : 'No se pudo sincronizar')); const cf = r.conflictos || []; if (cf.length) setTimeout(() => app.toast(cf.length === 1 ? t('Cambios en otro dispositivo: se guardó una copia de la nube como «{n}»').replace('{n}', cf[0].name) : t('Se guardaron {n} copias por cambios en otro dispositivo (busca «conflicto» en Mis proyectos)').replace('{n}', cf.length), 9000), 1800); app.render(); } };
       el.addEventListener('click', click); return () => el.removeEventListener('click', click);

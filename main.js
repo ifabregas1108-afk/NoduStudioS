@@ -65,7 +65,7 @@ export function parseHash(h) {
   return { name, params: seg.map(decodeURIComponent), q: Object.fromEntries(new URLSearchParams(q)) };
 }
 
-export const VERSION = '1.0.0-beta';
+export const VERSION = '1.0.1-beta';
 /** Nombre de la aplicación: se cambia AQUÍ (y en index.html/manifest.json, que no pueden leer este archivo; una prueba comprueba que coincidan). */
 export const APP = { nombre: 'NoduStudio', lema: 'Programa, comparte y aprende' };
 export function createApp() {

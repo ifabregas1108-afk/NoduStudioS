@@ -107,19 +107,18 @@ service cloud.firestore {
 
       allow create: if community(col) && activo()
         && request.resource.data.keys().hasOnly(['uid', 'name', 'title', 'desc', 'ts', 'likes', 'comments', 'code', 'lang', 'cat', 'tags'])
-        && request.resource.data.keys().hasAll(['uid', 'name', 'title', 'desc', 'likes', 'comments'])
+        && request.resource.data.keys().hasAll(['uid', 'name', 'title', 'desc', 'likes'])
         && request.resource.data.uid == request.auth.uid
         && request.resource.data.name == myName()
-        && request.resource.data.likes == 0 && request.resource.data.comments == 0
+        && request.resource.data.likes == 0
+        && (!('comments' in request.resource.data) || request.resource.data.comments == 0)
         && contenidoValido();
 
-      // El autor edita su contenido. Cualquiera con correo verificado solo puede mover un contador en ±1:
-      // el de likes tiene que ir acompañado de su documento en likes/{uid}; el de comentarios queda limitado a ±1 por escritura.
+      // El contador de comentarios se calcula desde comments/; los clientes no pueden modificarlo.
       allow update: if community(col) && activo() && (
         (mine(resource.data.uid) && campos(['title', 'desc', 'code', 'lang', 'cat', 'tags']) && contenidoValido())
         || (campos(['likes']) && delta('likes')
             && (request.resource.data.likes > resource.data.likes) == existsAfter(/databases/$(database)/documents/$(col)/$(id)/likes/$(request.auth.uid)))
-        || (campos(['comments']) && delta('comments'))
       );
 
       // El autor borra la suya; un administrador puede borrar cualquiera

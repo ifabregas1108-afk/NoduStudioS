@@ -29,7 +29,23 @@ for (const f of js) for (const m of readFileSync(f, 'utf8').matchAll(/'(--[\w-]+
 for (const v of usadas) if (!def.has(v)) E(`styles.css: usa ${v} y no está definida`);
 const html = readFileSync(join(R, 'index.html'), 'utf8');
 for (const m of html.matchAll(/(?:href|src)="([^":#]+)"/g)) if (!existsSync(resolve(R, m[1]))) W(`index.html enlaza «${m[1]}», que no existe todavía`);
-if (existsSync(join(R, 'sw.js'))) { const sw = readFileSync(join(R, 'sw.js'), 'utf8'); for (const [n, ruta] of act) if (!sw.includes(ruta.replace('./', ''))) E(`sw.js no precachea ${ruta}`); }
+if (existsSync(join(R, 'sw.js'))) {
+  const sw = readFileSync(join(R, 'sw.js'), 'utf8'), lista = sw.match(/const ARCHIVOS = \[([\s\S]*?)\];/)?.[1] || '';
+  const precache = new Set([...lista.matchAll(/'([^']+)'/g)].map(m => m[1].replace(/^\.\//, '')));
+  for (const [n, ruta] of act) if (!precache.has(ruta.replace(/^\.\//, ''))) E(`sw.js no precachea ${ruta}`);
+  const pendientes = [join(R, 'main.js'), ...act.map(([, ruta]) => resolve(R, ruta))], vistos = new Set();
+  while (pendientes.length) {
+    const f = pendientes.pop(); if (vistos.has(f) || !existsSync(f)) continue; vistos.add(f);
+    for (const m of readFileSync(f, 'utf8').matchAll(/^\s*import\s[^'"\n]*['"]([^'"]+\.js)['"]/gm)) {
+      const destino = resolve(dirname(f), m[1]);
+      if (!destino.startsWith(R + '/') || !existsSync(destino)) continue;
+      const ruta = rel(destino);
+      if (!precache.has(ruta)) E(`sw.js no precachea dependencia ${ruta} (importada por ${rel(f)})`);
+      pendientes.push(destino);
+    }
+  }
+  for (const c of ['en', 'fr', 'de', 'zh', 'ja', 'it', 'pt']) if (!precache.has(`interfaz/i18n/${c}.js`)) E(`sw.js no precachea interfaz/i18n/${c}.js`);
+}
 else W('no hay sw.js (la app no funcionará sin conexión)');
 const idi = {}; for (const c of ['en', 'fr', 'de', 'zh', 'ja', 'it', 'pt']) { const p = join(R, `interfaz/i18n/${c}.js`); if (existsSync(p)) idi[c] = Object.keys((await import(p)).default).join('|'); }
 new Set(Object.values(idi)).size > 1 ? E('i18n: los idiomas no tienen las mismas claves') : OK(`i18n: ${Object.keys(idi).length} idiomas con las mismas claves`);

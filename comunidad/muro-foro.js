@@ -21,7 +21,7 @@ export const slug = s => String(s || 'codigo').toLowerCase().normalize('NFD').re
 export function validarPost(f, col, langs = []) {
   const title = String(f.title || '').trim(), desc = String(f.desc || '').trim(), code = String(f.code || '');
   if (!title || title.length > 100 || desc.length > 3000 || code.length > 20000) return { error: 'Revisa el título (1–100), la descripción (máx. 3000) y el código (máx. 20.000)' };
-  const d = { title, desc, ts: Date.now(), likes: 0, comments: 0 };
+  const d = { title, desc, ts: Date.now(), likes: 0 };
   if (code.trim()) { d.code = code; d.lang = langs.includes(f.lang) ? f.lang : 'txt'; }
   if (col === 'forum') d.cat = CATS.includes(f.cat) ? f.cat : 'Otro';
   if (col === 'library') { d.cat = CATS_LIB.includes(f.cat) ? f.cat : 'Otro'; const tg = String(f.tags || '').replace(/[<>&"']/g, '').trim().slice(0, 80); if (tg) d.tags = tg; }
@@ -42,7 +42,8 @@ export default {
 
     async function listar(col, orden = 'recientes', despues = null) {
       const { f, db } = await fb(), cs = [f.orderBy(orden === 'top' ? 'likes' : 'ts', 'desc')]; if (despues) cs.push(f.startAfter(despues)); cs.push(f.limit(PAG));
-      const s = await f.getDocs(f.query(f.collection(db, col), ...cs)); return { items: s.docs.map(d => ({ id: d.id, col, ...d.data() })), ultimo: s.docs.at(-1) || null, hayMas: s.docs.length === PAG };
+      const s = await f.getDocs(f.query(f.collection(db, col), ...cs)), items = await itemsConConteo(col, s.docs.map(d => ({ id: d.id, col, ...d.data() })));
+      return { items, ultimo: s.docs.at(-1) || null, hayMas: s.docs.length === PAG };
     }
     async function meGusta(col, items) {
       const u = yo(); if (!u || !items.length) return new Set(); const { f, db } = await fb();
@@ -59,12 +60,13 @@ export default {
       await b.commit(); return !yaLeGusta;
     }
     async function comentarios(col, id) { const { f, db } = await fb(), s = await f.getDocs(f.query(f.collection(db, col, id, 'comments'), f.orderBy('ts', 'asc'), f.limit(100))); return s.docs.map(d => ({ id: d.id, ...d.data() })); }
+    async function contarComentarios(col, id) { const { f, db } = await fb(), s = await f.getCountFromServer(f.collection(db, col, id, 'comments')); return s.data().count; }
+    async function itemsConConteo(col, items) { return Promise.all(items.map(async p => ({ ...p, comments: await contarComentarios(col, p.id) }))); }
     async function comentar(col, p, texto) {
       const u = requiere(), x = String(texto || '').trim(); if (!x || x.length > 1000) return { error: 'Escribe un comentario' };
-      await perfil(u); const { f, db } = await fb(), b = f.writeBatch(db), rc = f.doc(f.collection(db, col, p.id, 'comments'));
-      b.set(rc, { uid: u.uid, name: nombrePublico(u), text: x, owner: p.uid, ts: Date.now() }); b.update(f.doc(db, col, p.id), { comments: f.increment(1) }); await b.commit(); return { ok: true, id: rc.id };
+      await perfil(u); const { f, db } = await fb(), rc = await f.addDoc(f.collection(db, col, p.id, 'comments'), { uid: u.uid, name: nombrePublico(u), text: x, owner: p.uid, ts: Date.now() }); return { ok: true, id: rc.id };
     }
-    async function borrarComentario(col, p, c) { requiere(); const { f, db } = await fb(), b = f.writeBatch(db); b.delete(f.doc(db, col, p.id, 'comments', c.id)); b.update(f.doc(db, col, p.id), { comments: f.increment(-1) }); await b.commit(); }
+    async function borrarComentario(col, p, c) { requiere(); const { f, db } = await fb(); await f.deleteDoc(f.doc(db, col, p.id, 'comments', c.id)); }
     async function borrarPost(col, p) {
       requiere(); const { f, db } = await fb();
       for (const sub of ['comments', 'likes']) { const s = await f.getDocs(f.collection(db, col, p.id, sub)); for (let i = 0; i < s.docs.length; i += 400) { const b = f.writeBatch(db); s.docs.slice(i, i + 400).forEach(d => b.delete(d.ref)); await b.commit(); } }
@@ -80,9 +82,9 @@ export default {
       else if (e.code === 'verificar') app.toast(t('Verifica tu correo para participar'));
       else if (e.code === 'permission-denied') { const b = await suspension(); app.toast(b ? `${t('Tu cuenta está suspendida')}: ${b.reason}` : t('Sin permiso')); } else app.toast(String(e.message || e));
     };
-    const tarjeta = (p, liked, detalle = false) => `<article class="post" data-id="${esc(p.id)}"><header><b class="av-mini">${esc(String(p.name || '?')[0])}</b><div><b>${esc(p.name)}</b><small>${esc(fecha(p.ts))}</small></div>${p.cat ? `<span class="chip on">${esc(t(p.cat))}</span>` : ''}</header>
+    const tarjeta = (p, liked, detalle = false, conteo = p.comments) => `<article class="post" data-id="${esc(p.id)}"><header><b class="av-mini">${esc(String(p.name || '?')[0])}</b><div><b>${esc(p.name)}</b><small>${esc(fecha(p.ts))}</small></div>${p.cat ? `<span class="chip on">${esc(t(p.cat))}</span>` : ''}</header>
       <h3>${esc(p.title)}</h3>${p.desc ? `<p class="desc">${esc(detalle ? p.desc : corto(p.desc, 220))}</p>` : ''}${p.code ? `<pre class="codigo"><code>${L.resaltar(detalle ? p.code : corto(p.code, 400, 6), p.lang || 'txt')}</code></pre>` : ''}
-      <footer><button class="ib ${liked ? 'on' : ''}" data-a="like" aria-label="Like" aria-pressed="${!!liked}">${ico('heart')}<span>${num(p.likes)}</span></button><button class="ib" data-a="abrir" aria-label="${esc(t('Comentarios'))}">${ico('chat')}<span>${num(p.comments)}</span></button></footer></article>`;
+      <footer><button class="ib ${liked ? 'on' : ''}" data-a="like" aria-label="Like" aria-pressed="${!!liked}">${ico('heart')}<span>${num(p.likes)}</span></button><button class="ib" data-a="abrir" aria-label="${esc(t('Comentarios'))}">${ico('chat')}<span>${num(conteo)}</span></button></footer></article>`;
 
     async function componer(col, hecho) {
       if (!ui()) return; try { requiere(); } catch (e) { return aviso(e); }
@@ -123,18 +125,28 @@ export default {
     }
 
     async function detalle(el, col, id) {
-      let p = null, cms = [], liked = false, vivo = true;
+      let p = null, cms = [], totalComentarios = 0, liked = false, vivo = true;
       const volver = col === 'library' ? '#/biblioteca' : `#/social${col === 'forum' ? '/foro' : ''}`, u = () => yo(), admin = () => false;
       const pinta = () => {
         const mio = u() && p.uid === u().uid;
-        el.innerHTML = `<section class="soc"><header class="soc-cab"><a class="ib" href="${volver}" aria-label="${esc(t('Volver'))}">${ico('back')}</a></header>${tarjeta(p, liked, true)}
+        el.innerHTML = `<section class="soc"><header class="soc-cab"><a class="ib" href="${volver}" aria-label="${esc(t('Volver'))}">${ico('back')}</a></header>${tarjeta(p, liked, true, totalComentarios)}
           <div class="acc-post">${p.code ? `<button class="btn" data-a="copiar">${ico('copy')}${esc(t('Copiar código'))}</button><button class="btn" data-a="guardar">${ico('file')}${esc(t('Guardar en mis archivos'))}</button>` : ''}
           ${mio || admin() ? `<button class="btn btn-peligro" data-a="borrar">${ico('trash')}${esc(t('Eliminar'))}</button>` : `<button class="btn" data-a="denunciar">${ico('flag')}${esc(t('Denunciar'))}</button>`}</div>
-          <h2 class="soc-h2">${esc(t('Comentarios'))} (${cms.length})</h2><div class="soc-lista">${cms.map(c => `<div class="coment" data-c="${esc(c.id)}"><b>${esc(c.name)}</b> <small>${esc(fecha(c.ts))}</small><p>${esc(c.text)}</p>${u() && (c.uid === u().uid || mio) ? `<button class="ib" data-a="delc" aria-label="${esc(t('Eliminar'))}">${ico('trash')}</button>` : ''}</div>`).join('') || `<p class="vacio">${esc(t('Sin comentarios todavía'))}</p>`}</div>
+          <h2 class="soc-h2">${esc(t('Comentarios'))} (${totalComentarios})</h2><div class="soc-lista">${cms.map(c => `<div class="coment" data-c="${esc(c.id)}"><b>${esc(c.name)}</b> <small>${esc(fecha(c.ts))}</small><p>${esc(c.text)}</p>${u() && (c.uid === u().uid || mio) ? `<button class="ib" data-a="delc" aria-label="${esc(t('Eliminar'))}">${ico('trash')}</button>` : ''}</div>`).join('') || `<p class="vacio">${esc(t('Sin comentarios todavía'))}</p>`}</div>
           <form class="nuevo-c"><textarea class="campo" name="t" rows="2" maxlength="1000" placeholder="${esc(t('Escribe un comentario…'))}" aria-label="${esc(t('Comentar'))}"></textarea><button class="btn btn-primario">${esc(t('Comentar'))}</button></form></section>`;
       };
-      const recarga = async () => { cms = await comentarios(col, id); const { f, db } = await fb(); const s = await f.getDoc(f.doc(db, col, id)); if (s.exists()) p = { id, col, ...s.data() }; if (vivo) pinta(); };
-      try { const { f, db } = await fb(), s = await f.getDoc(f.doc(db, col, id)); if (!s.exists()) throw falla('no-existe'); p = { id, col, ...s.data() }; cms = await comentarios(col, id); liked = (await meGusta(col, [p])).has(id); }
+      const recarga = async () => {
+        const { f, db } = await fb(), s = await f.getDoc(f.doc(db, col, id));
+        if (s.exists()) p = { id, col, ...s.data() };
+        [cms, totalComentarios] = await Promise.all([comentarios(col, id), contarComentarios(col, id)]);
+        if (vivo) pinta();
+      };
+      try {
+        const { f, db } = await fb(), s = await f.getDoc(f.doc(db, col, id)); if (!s.exists()) throw falla('no-existe');
+        p = { id, col, ...s.data() };
+        [cms, totalComentarios] = await Promise.all([comentarios(col, id), contarComentarios(col, id)]);
+        liked = (await meGusta(col, [p])).has(id);
+      }
       catch (e) { el.innerHTML = `<section class="soc"><p class="vacio">${esc(t('No se pudo cargar'))}</p><a class="btn" href="${volver}">${esc(t('Volver'))}</a></section>`; return; }
       pinta();
       const click = async e => {
@@ -156,7 +168,7 @@ export default {
     if (app.has('cuenta')) app.use('cuenta').alEliminar?.(limpiarCuenta);
     async function misPublicaciones() {
       const u = yo(); if (!u) return []; const { f, db } = await fb();
-      const r = await Promise.all(Object.keys(COLS).map(async col => (await f.getDocs(f.query(f.collection(db, col), f.where('uid', '==', u.uid)))).docs.map(d => ({ id: d.id, col, ...d.data() }))));
+      const r = await Promise.all(Object.keys(COLS).map(async col => itemsConConteo(col, (await f.getDocs(f.query(f.collection(db, col), f.where('uid', '==', u.uid)))).docs.map(d => ({ id: d.id, col, ...d.data() })))));
       return r.flat().sort((a, b) => num(b.ts) - num(a.ts));
     }
     function mias(el) {

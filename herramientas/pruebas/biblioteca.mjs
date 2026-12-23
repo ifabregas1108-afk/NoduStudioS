@@ -26,6 +26,7 @@ const ent = (uid, verified = true) => { falso.entrarComo({ uid, email: uid + '@x
 ent('ana'); const r = await apis.muroforo.publicar('library', { title: 'Mi script', desc: 'sirve', code: 'print(1)', lang: 'py', cat: 'Script', tags: 'python, demo' });
 T(r.ok && falso.store.get('wall/' + r.id) === undefined && falso.store.get('library/' + r.id).cat === 'Script' && falso.store.get('library/' + r.id).tags === 'python, demo', 'compartir en la comunidad pasa las reglas (library)');
 const l = await apis.muroforo.listar('library'); T(l.items.length === 1 && l.items[0].title === 'Mi script', 'la comunidad lista lo compartido');
-const p = { id: r.id, uid: 'ana' }; ent('bob'); await apis.muroforo.alternarLike('library', p, false); await apis.muroforo.comentar('library', p, 'útil'); T(falso.store.get('library/' + r.id).likes === 1 && falso.store.get('library/' + r.id).comments === 1, 'likes y comentarios también en la biblioteca');
+const p = { id: r.id, uid: 'ana' }; ent('bob'); await apis.muroforo.alternarLike('library', p, false); await apis.muroforo.comentar('library', p, 'útil'); T(falso.store.get('library/' + r.id).likes === 1 && !('comments' in falso.store.get('library/' + r.id))
+  && (await apis.muroforo.listar('library')).items[0].comments === 1, 'likes y conteo real de comentarios también en la biblioteca');
 ent('ana'); await apis.muroforo.borrarPost('library', p); T(![...falso.store.keys()].some(k => k.startsWith('library/')), 'borrar un recurso propio elimina sus likes y comentarios');
 console.log('biblioteca.mjs:', ok, 'comprobaciones OK');

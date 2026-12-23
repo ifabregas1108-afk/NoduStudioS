@@ -7,7 +7,7 @@ const bloquea = async (fn, cod) => { try { await fn(); return false; } catch (e)
 T(!MF.nombrePublico({ nombre: '<b>Ana</b>' }).includes('<') && MF.nombrePublico({ email: 'ana@x.com' }) === 'ana' && MF.nombrePublico(null) === 'Anónimo' && MF.nombrePublico({ nombre: 'x'.repeat(50) }).length === 30, 'nombre público');
 T(MF.corto('a\nb\nc\nd', 100, 2) === 'a\nb…' && MF.corto('hola', 10) === 'hola' && MF.slug('¡Función Súper Útil!') === 'funcion-super-util' && MF.slug('') === 'codigo', 'corto y slug');
 T(MF.validarPost({ title: '' }, 'wall').error && MF.validarPost({ title: 'x'.repeat(101) }, 'wall').error && MF.validarPost({ title: 't', desc: 'x'.repeat(3001) }, 'wall').error && MF.validarPost({ title: 't', code: 'x'.repeat(20001) }, 'wall').error, 'validarPost rechaza lo que rechazarían las reglas');
-const v = MF.validarPost({ title: ' T ', desc: 'd', code: 'x', lang: 'js' }, 'wall', ['js']).datos; T(v.title === 'T' && v.likes === 0 && v.comments === 0 && v.lang === 'js' && !('cat' in v), 'datos del muro');
+const v = MF.validarPost({ title: ' T ', desc: 'd', code: 'x', lang: 'js' }, 'wall', ['js']).datos; T(v.title === 'T' && v.likes === 0 && !('comments' in v) && v.lang === 'js' && !('cat' in v), 'datos del muro sin contador almacenado');
 T(MF.validarPost({ title: 't', cat: 'hack<' }, 'forum').datos.cat === 'Otro' && MF.validarPost({ title: 't', code: 'x', lang: '<img>' }, 'wall', ['js']).datos.lang === 'txt', 'categoría y lenguaje desconocidos se normalizan');
 T(NT.rutaDe('wall/abc/comments/x') === 'social/post/wall/abc', 'rutaDe');
 const falso = crearFalso(), app = createApp(); app.render = () => {}; app.toast = () => {}; const dat = datosMod.init(app); dat._test.setFirebase(falso.F);
@@ -17,20 +17,24 @@ const ent = (uid, verificado = true) => { const nombre = uid[0].toUpperCase() + 
 T(await bloquea(() => mf.publicar('wall', { title: 'x' }), 'login'), 'sin sesión no se publica');
 ent('zoe', false); T(await bloquea(() => mf.publicar('wall', { title: 'x' }), 'verificar'), 'correo sin verificar no publica');
 ent('ana'); const r = await mf.publicar('wall', { title: 'Hola', desc: 'primera', code: 'console.log(1)', lang: 'js' });
-T(r.ok && falso.store.get('profiles/ana').name === 'Ana', 'publicar crea el perfil y la publicación'); const p1 = falso.store.get('wall/' + r.id); T(p1.uid === 'ana' && p1.name === 'Ana' && p1.likes === 0 && p1.comments === 0 && p1.lang === 'js', 'campos');
+T(r.ok && falso.store.get('profiles/ana').name === 'Ana', 'publicar crea el perfil y la publicación'); const p1 = falso.store.get('wall/' + r.id); T(p1.uid === 'ana' && p1.name === 'Ana' && p1.likes === 0 && !('comments' in p1) && p1.lang === 'js', 'campos sin contador almacenado');
 T((await mf.publicar('wall', { title: '' })).error && ![...falso.store.keys()].some(k => k.startsWith('wall/') && k !== 'wall/' + r.id), 'formulario inválido: no escribe nada');
 T((await mf.publicar('forum', { title: 'Duda', cat: 'Pregunta' })).ok && [...falso.store].some(([k, d]) => k.startsWith('forum/') && d.cat === 'Pregunta'), 'foro con categoría');
-const F = falso.F.f, db = falso.F.db, malo = x => ({ uid: 'ana', name: 'Ana', title: 't', desc: '', likes: 0, comments: 0, ...x });
+const F = falso.F.f, db = falso.F.db, malo = x => ({ uid: 'ana', name: 'Ana', title: 't', desc: '', likes: 0, ...x });
 for (const [m, x] of [['likes:5', { likes: 5 }], ['otro uid', { uid: 'bob' }], ['nombre falso', { name: 'Falso' }], ['campo extra', { admin: true }]]) T(await bloquea(() => F.setDoc(F.doc(db, 'wall', 'malo'), malo(x)), 'permission-denied'), 'reglas: ' + m);
 ent('bob'); T(await bloquea(() => F.updateDoc(F.doc(db, 'wall', r.id), { likes: F.increment(1) }), 'permission-denied'), 'reglas: +1 sin documento de like');
+T(await bloquea(() => F.updateDoc(F.doc(db, 'wall', r.id), { comments: 1 }), 'permission-denied')
+  && await bloquea(() => F.updateDoc(F.doc(db, 'wall', r.id), { comments: -1 }), 'permission-denied'), 'reglas: contador de comentarios no modificable');
 T(await bloquea(() => F.updateDoc(F.doc(db, 'wall', r.id), { title: 'robado' }), 'permission-denied') && await bloquea(() => F.deleteDoc(F.doc(db, 'wall', r.id)), 'permission-denied'), 'reglas: otro no edita ni borra');
 const post = { id: r.id, uid: 'ana' };
 T(await mf.alternarLike('wall', post, false) === true && falso.store.get('wall/' + r.id).likes === 1 && falso.store.get(`wall/${r.id}/likes/bob`).owner === 'ana', 'like: contador y owner'); T((await mf.meGusta('wall', [post])).has(r.id), 'meGusta');
 ent('ana'); await mf.alternarLike('wall', post, false); T(falso.store.get('wall/' + r.id).likes === 2, '2 likes'); await mf.alternarLike('wall', post, true); T(falso.store.get('wall/' + r.id).likes === 1 && !falso.store.has(`wall/${r.id}/likes/ana`), 'quitar like');
-const c = (ent('bob'), await mf.comentar('wall', post, 'buen código')); T(c.ok && falso.store.get('wall/' + r.id).comments === 1 && falso.store.get(`wall/${r.id}/comments/${c.id}`).owner === 'ana', 'comentar'); T((await mf.comentar('wall', post, '  ')).error, 'comentario vacío');
+const c = (ent('bob'), await mf.comentar('wall', post, 'buen código')); T(c.ok && !('comments' in falso.store.get('wall/' + r.id)) && falso.store.get(`wall/${r.id}/comments/${c.id}`).owner === 'ana'
+  && (await mf.listar('wall')).items.find(x => x.id === r.id).comments === 1, 'comentar: el contador visible deriva del total real, sin actualizar el documento padre'); T((await mf.comentar('wall', post, '  ')).error, 'comentario vacío');
 ent('carl'); T(await bloquea(() => mf.borrarComentario('wall', post, { id: c.id }), 'permission-denied'), 'un tercero no borra comentarios');
-ent('ana'); await mf.borrarComentario('wall', post, { id: c.id }); T(falso.store.get('wall/' + r.id).comments === 0, 'el dueño borra comentarios ajenos');
-ent('bob'); const c2 = await mf.comentar('wall', post, 'otro'); await mf.borrarComentario('wall', post, { id: c2.id }); T(falso.store.get('wall/' + r.id).comments === 0 && (await mf.comentarios('wall', r.id)).length === 0, 'el autor borra el suyo');
+ent('ana'); await mf.borrarComentario('wall', post, { id: c.id }); T(!('comments' in falso.store.get('wall/' + r.id))
+  && (await mf.listar('wall')).items.find(x => x.id === r.id).comments === 0, 'el dueño borra comentarios ajenos y el contador derivado se actualiza');
+ent('bob'); const c2 = await mf.comentar('wall', post, 'otro'); await mf.borrarComentario('wall', post, { id: c2.id }); T(!('comments' in falso.store.get('wall/' + r.id)) && (await mf.comentarios('wall', r.id)).length === 0, 'el autor borra el suyo sin alterar el contador almacenado');
 T(await mf.denunciar('wall', post, 'spam') && [...falso.store.keys()].some(k => k.startsWith('reports/')), 'denunciar'); ent('ana'); T(await bloquea(() => F.getDocs(F.collection(db, 'reports')), 'permission-denied'), 'denuncias: no las lee un usuario normal');
 for (let i = 0; i < 19; i++) await mf.publicar('wall', { title: 'p' + i }); await new Promise(x => setTimeout(x, 2));
 const pg1 = await mf.listar('wall', 'recientes'); T(pg1.items.length === 15 && pg1.hayMas, 'página 1'); const pg2 = await mf.listar('wall', 'recientes', pg1.ultimo); T(pg2.items.length === 5 && !pg2.hayMas && !pg2.items.some(i => pg1.items.some(j => j.id === i.id)), 'página 2 sin repetir'); T((await mf.listar('wall', 'top')).items[0].id === r.id, 'populares');

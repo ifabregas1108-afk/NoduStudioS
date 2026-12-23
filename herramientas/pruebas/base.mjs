@@ -5,13 +5,15 @@ globalThis.document = { body: { classList: { toggle: (c, v) => ((v === undefined
 globalThis.localStorage = { getItem: k => store[k] ?? null, setItem: (k, v) => (store[k] = String(v)), removeItem: k => delete store[k] }; let claro = false; globalThis.matchMedia = () => ({ matches: claro, addEventListener() {} }); globalThis.location = { hash: '', reload: () => reloads++ };
 Object.defineProperty(globalThis, 'navigator', { value: { language: 'es-CO', onLine: true }, configurable: true });
 const M = await import(root + 'main.js'), { crearFalso } = await import(root + 'herramientas/firestore-falso.js'), I = (p) => import(root + p);
-const datosMod = (await I('plataforma/datos.js')).default, cuentaMod = (await I('cuenta/cuenta.js')).default, idiMod = await I('interfaz/idiomas.js'), temMod = await I('interfaz/temas.js'), Len = await I('editor/lenguajes.js'), Arc = await I('proyectos/archivos.js'), Ver = await I('proyectos/versiones.js'), Mov = await I('interfaz/movil.js'), Eje = await I('ejecucion/ejecutar.js');
+const datosMod = (await I('plataforma/datos.js')).default, cuentaMod = (await I('cuenta/cuenta.js')).default, idiMod = await I('interfaz/idiomas.js'), temMod = await I('interfaz/temas.js'), Len = await I('editor/lenguajes.js'), Arc = await I('proyectos/archivos.js'), Ver = await I('proyectos/versiones.js'), Mov = await I('interfaz/movil.js'), Eje = await I('ejecucion/ejecutar.js'), UI = await I('interfaz/ui.js');
 let ok = 0; const T = (c, m) => { if (!c) { console.log('FALLA:', m); process.exitCode = 1; } else ok++; }; const espera = ms => new Promise(r => setTimeout(r, ms));
 // ---- main.js
 T(JSON.stringify(M.parseHash('#/ide/a%20b?x=1')) === '{"name":"ide","params":["a b"],"q":{"x":"1"}}' && M.parseHash('').name === 'inicio', 'rutas: parseHash');
 T(M.order([{ name: 'b', deps: ['a'] }, { name: 'a', deps: [] }, { name: 'c', deps: ['zz'] }]).map(d => d.name).join() === 'a,b', 'módulos: orden por dependencias y omite los que no tienen la suya');
 let ciclo = false; try { M.order([{ name: 'x', deps: ['y'] }, { name: 'y', deps: ['x'] }]); } catch (e) { ciclo = true; } T(ciclo, 'módulos: ciclo detectado');
 const bus = M.createBus(); let n = 0; const off = bus.on('e', v => (n += v)); bus.emit('e', 2); off(); bus.emit('e', 5); T(n === 2, 'bus: on/off'); T(M.esc('<a href="x">&\'') === '&lt;a href=&quot;x&quot;&gt;&amp;&#39;', 'esc escapa HTML');
+const home = UI.homeHTML('<Ada>', k => k, M.VERSION);
+T(UI.CHANGELOG[0].version === M.VERSION && home.includes('href="#/ide"') && home.includes('v' + M.VERSION) && home.includes('Versiones de NoduStudio') && home.includes('&lt;Ada&gt;') && UI.CHANGELOG[0].changes.some(c => c.type === 'Corrección') && UI.CHANGELOG[0].changes.some(c => c.type === 'Seguridad'), 'inicio: landing accesible, versión sincronizada e historial con correcciones y seguridad');
 // ---- lenguajes
 T(Len.porNombre('a.HTML') === 'html' && Len.porNombre('x.py') === 'py' && Len.porNombre('sin') === 'txt', 'lenguajes: por extensión'); T(!Len.resaltar('<script>alert(1)</script>', 'txt').includes('<script'), 'resaltar escapa');
 T(Len.formatear('if(a){\nx;\n}', 'js') === 'if(a){\n    x;\n}' && Len.formatear('{"a":1}', 'json') === '{\n  "a": 1\n}\n' && Len.limpiar('a\u00A0b “q”  \r\n') === 'a b "q"\n', 'lenguajes: formatear y limpiar');

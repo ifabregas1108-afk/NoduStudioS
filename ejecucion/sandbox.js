@@ -34,7 +34,7 @@ const CDNS = 'https://cdnjs.cloudflare.com https://cdn.jsdelivr.net https://unpk
 export function csp(red = 'seguro', extra = []) {
   const a = red === 'abierto', ex = extra.length ? ' ' + extra.join(' ') : '';   // extra: orígenes que además pueden servir scripts y recibir conexiones (Python)
   return ["default-src 'none'", `script-src 'unsafe-inline' 'unsafe-eval' blob: ${a ? 'https:' : CDNS}${ex}`, `style-src 'unsafe-inline' ${a ? 'https:' : CDNS + ' https://fonts.googleapis.com'}`, `font-src data: ${a ? 'https:' : CDNS + ' https://fonts.gstatic.com'}`,
-    'img-src data: blob: https:', 'media-src data: blob: https:', 'worker-src blob:', `child-src blob:${a ? ' https:' : ''}`, `connect-src ${a ? 'https: wss:' + ex : (extra.length ? extra.join(' ') : "'none'")}`, `frame-src ${a ? 'https:' : "'none'"}`, "object-src 'none'", "form-action 'none'", "base-uri 'none'"].join('; ');
+    `img-src data: blob:${a ? ' https:' : ''}`, `media-src data: blob:${a ? ' https:' : ''}`, 'worker-src blob:', `child-src blob:${a ? ' https:' : ''}`, `connect-src ${a ? 'https: wss:' + ex : (extra.length ? extra.join(' ') : "'none'")}`, `frame-src ${a ? 'https:' : "'none'"}`, "object-src 'none'", "form-action 'none'", "base-uri 'none'"].join('; ');
 }
 export const jsonSeguro = o => JSON.stringify(o).replace(/</g, '\\u003c').replace(/\u2028/g, '\\u2028').replace(/\u2029/g, '\\u2029');
 

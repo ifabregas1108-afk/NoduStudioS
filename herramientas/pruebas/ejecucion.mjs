@@ -7,6 +7,8 @@ const cs = S.csp('seguro'), ca = S.csp('abierto');
 T(/connect-src 'none'/.test(cs) && /form-action 'none'/.test(cs) && /base-uri 'none'/.test(cs) && /frame-src 'none'/.test(cs) && /object-src 'none'/.test(cs) && /default-src 'none'/.test(cs), 'CSP segura: sin conexiones, formularios, marcos, objetos ni <base>');
 T(!/(^|[ ;])\*($|[ ;])/.test(cs + ca) && !/http:(?!\/\/)/.test(cs + ca) && !/connect-src[^;]*http:/.test(ca) && /connect-src https: wss:/.test(ca) && /form-action 'none'/.test(ca) && /base-uri 'none'/.test(ca), 'CSP: ningún comodín ni http; la abierta solo añade https y wss');
 T(/script-src[^;]*cdnjs\.cloudflare\.com/.test(cs) && /script-src[^;]*cdn\.jsdelivr\.net/.test(cs) && !/script-src[^;]*https: /.test(cs) && /worker-src blob:/.test(cs), 'CSP segura: scripts solo de las CDN conocidas; worker desde blob');
+T(/img-src data: blob:;/.test(cs) && /media-src data: blob:;/.test(cs)
+  && /img-src data: blob: https:/.test(ca) && /media-src data: blob: https:/.test(ca), 'CSP: imágenes y medios remotos bloqueados en modo seguro y permitidos en modo abierto');
 // ---- guardián de bucles: comportamiento (se ejecuta el código original y el reescrito)
 const correr = (codigo, tope = 1e9) => { let n = 0; const ctx = vm.createContext({ __nodu_g: () => { if (++n > tope) throw new Error('tope'); } }); try { return { v: vm.runInContext(codigo, ctx), n }; } catch (e) { return { e: e.message, n }; } };
 const casos = [['let s = 0; for (let i = 0; i < 10; i++) { s += i; } s', 10], ['let i = 0, s = 0; while (i < 5) { s += i; i++; } s', 5], ['let i = 0; do { i++; } while (i < 7); i', 7], ['let s = 0; for (let i = 0; i < 3; i++) for (let j = 0; j < 4; j++) s++; s', 3 + 12], ['let k = 0; for (;;) { if (++k > 6) break; } k', 7],
